@@ -155,7 +155,7 @@ Never shut down or erase a device you did not create. The simulator UI is **Devi
 - `text` input can arrive late and be entered twice. Take a screenshot after each text entry and check the field before you go on.
 
 **Screenshots:**
-- `xcrun simctl io <udid> screenshot` captures the inner display, which is **black while closed**. List the displays with `xcrun simctl io <udid> enumerate` and capture with `--display=<uuid>`. Pick the display by `Default width` (1398 = outer, 2007 = inner). **The UUIDs change between launches**, so look them up every time.
+- Do not trust the default display of `xcrun simctl io <udid> screenshot`: one run gave the inner display (black while closed), and another, with the device open, gave the outer display (black, 2034x1398). List the displays with `xcrun simctl io <udid> enumerate` and capture with `--display=<uuid>`. Pick the display by `Default width` (1398 = outer, 2007 = inner). **The UUIDs change between launches**, so look them up every time.
 - A `simctl io ... screenshot` call can hang. Wrap it: `perl -e 'alarm 8; exec @ARGV' xcrun simctl io ...`.
 - If both displays capture black, even on the Home Screen, the simulator is at fault, not the app. Check the Home Screen first to tell the two apart. Then restart the simulator, but only one you created: `xcrun simctl shutdown <udid> && xcrun simctl boot <udid> && xcrun simctl bootstatus <udid> -b`.
 - `XCUIScreen.main.screenshot()` and `XCUIScreen.screens` return **black images** on the Duo simulator. Use the handshake in `scripts/ScreenTourUITests.swift` + `scripts/duo-capture-watcher.sh`: the test writes `<id>.ready`, the host script captures both displays with simctl and writes `<id>.done`.
