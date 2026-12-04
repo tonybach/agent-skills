@@ -136,14 +136,16 @@ Learned from shipping two Kotlin/Compose + RevenueCat apps in Oct 2026. Follow t
   end
   lane :production do
     version_code = File.read("../app/build.gradle.kts")[/versionCode = (\d+)/, 1].to_i
+    version_name = File.read("../app/build.gradle.kts")[/versionName = "([^"]+)"/, 1]
     upload_to_play_store(
-      track: "internal", version_code: version_code, track_promote_to: "production",
+      track: "internal", version_code: version_code, version_name: version_name,
+      track_promote_to: "production",
       track_promote_release_status: "draft",   # default "completed" PUBLISHES IMMEDIATELY
       skip_upload_changelogs: true, skip_upload_aab: true, skip_upload_metadata: true,
       skip_upload_images: true, skip_upload_screenshots: true)
   end
   ```
-- Traps: a listing-only upload fails with "Could not find release for version code ''" until a release exists — upload the listing together with the first AAB. Without `version_code`, promote may pick an **older** build still on the track. Verify after every promote with `fastlane run google_play_track_version_codes track:production ...`.
+- Traps: a listing-only upload fails with "Could not find release for version code ''" until a release exists — upload the listing together with the first AAB. Without `version_code`, promote may pick an **older** build still on the track. Verify after every promote with `fastlane run google_play_track_version_codes track:production ...`. Without `version_name`, a promote names the new production release "1.0.0" in Play Console. Users still see the bundle's version, but renaming a release that is in review sends it for review again, so pass `version_name` on every promote (Flutter: the `--build-name` you built with).
 - On an app that was never published, a full `upload_to_play_store` (AAB + listing + images) can fail at "Uploading all changes" with 403 "The caller does not have permission", even with Manage store presence. Upload the AAB alone: add `skip_upload_metadata:true skip_upload_images:true skip_upload_screenshots:true` (release notes still go up). Change the listing in the console.
 - The `internal` lane uploads the listing and images again every time. For a build-only update, add `skip_upload_metadata: true, skip_upload_images: true, skip_upload_screenshots: true`. fastlane warns that `deactivate_on_promote` is deprecated; remove it from lanes.
 - `json_key_file` in the Appfile is relative to the directory fastlane runs from (the one holding `fastlane/`), not to `fastlane/`.
