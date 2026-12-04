@@ -335,6 +335,17 @@ The steps above work for an update. The first submission of products needs more,
 
 **Sandbox testing before review:** create a Sandbox tester (Users and Access → Sandbox), and on the iPhone sign in under Settings → Developer → Sandbox Apple Account. A product in `MISSING_METADATA`, or a missing Paid Apps agreement, makes purchases fail with no clear error. Sandbox renews monthly plans every 5 minutes and yearly plans every hour. To start again, clear the tester's purchase history in App Store Connect. A sandbox purchase can return before the entitlement is active, so treat a non-cancelled result as success and refresh `customerInfo` for a few seconds.
 
+### Change the price of a live product in one territory
+
+A price is a business decision: show the current and the new price per product and ask first (verified Dec 2026).
+
+- **Read first.** Subscriptions: `GET /v1/subscriptions/{id}/prices?filter[territory]=USA,AUS&include=subscriptionPricePoint,territory`. One-time products: `GET /v1/inAppPurchasePriceSchedules/{iapId}/manualPrices` and `/automaticPrices` with the same filter and `include=inAppPurchasePricePoint,territory`.
+- **Compare `proceeds`, not the customer price.** Apple's automatic conversion includes local tax and old exchange rates. In one low-income territory it gave a price 27% above the base price. A price that looks 10% too high in a VAT or GST country was only the tax: its `proceeds` matched the base territory.
+- **Valid prices:** `GET /v1/subscriptions/{id}/pricePoints?filter[territory]=<T>&limit=200` (about 800 points, follow `links.next`); one-time products use `/v2/inAppPurchases/{id}/pricePoints`. Take the point ID from there.
+- **Subscription:** `POST /v1/subscriptionPrices` `{startDate, preserveCurrentPrice: false}` with relationships `subscription`, `territory` and `subscriptionPricePoint`. On an approved subscription `startDate` must be tomorrow or later. Without it: 409 "Initial price cannot be created again after subscription is approved". With today: 409 "a future date is expected, and must be on or after <date>". The read then lists both prices: the current one (`startDate` null) and the new one.
+- **One-time product:** `POST /v1/inAppPurchasePriceSchedules` replaces the whole schedule. Send `baseTerritory` and every manual price you want to keep, plus the new one: `manualPrices` refers to included `inAppPurchasePrices` items (local IDs such as `${p0}`, `startDate: null`, relationships `inAppPurchaseV2` and `inAppPurchasePricePoint`). It is live at once. Territories you do not list stay automatic.
+- The app needs no change when the paywall shows the store's price strings. Read both stores again after the writes and check that other territories did not change.
+
 ### Retention messages (subscription cancel flow)
 
 Since Nov 2026, iOS shows a message on the **Confirm Cancellation** page when someone cancels an auto-renewable subscription. The App Store Connect API can do the whole setup (verified Nov 2026); no app code changes.
