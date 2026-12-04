@@ -1,6 +1,6 @@
 ---
 name: flutter-app-dev-loop
-description: Use when building, testing or checking a Flutter app on a simulator, emulator or real phone. Also use when a widget test hangs or reports "A Timer is still pending", when simulator taps miss or screenshots lag, when a debug build will not open from the Home Screen, when Xcode says the signing certificate's private key is not installed, or when two flutter run builds stall. Also covers dart format rewriting whole files, Riverpod "Using ref when a widget is about to or has been unmounted", the keyboard covering fields or MediaQuery.viewInsets reading 0, a SnackBar that never shows, iOS shake not firing, speech_to_text refilling a field or "Cannot add event after closing", setting up Firebase Crashlytics or Analytics without the Firebase CLI, advertising ID permissions in an app without ads, removing CocoaPods after Swift Package Manager ("your project still has CocoaPods integration"), and a shared checkout where another session's code does not compile.
+description: Use when building, testing or checking a Flutter app on a simulator, emulator or real phone. Also use when a widget test hangs or reports "A Timer is still pending", when simulator taps miss or screenshots lag, when a debug build will not open from the Home Screen, when Xcode says the signing certificate's private key is not installed, or when two flutter run builds stall. Also covers dart format rewriting whole files, Riverpod "Using ref when a widget is about to or has been unmounted", Premium off after a purchase, the keyboard covering fields or MediaQuery.viewInsets reading 0, a SnackBar that never shows, iOS shake not firing, speech_to_text refilling a field or "Cannot add event after closing", setting up Firebase Crashlytics or Analytics without the Firebase CLI, advertising ID permissions in an app without ads, removing CocoaPods after Swift Package Manager ("your project still has CocoaPods integration"), and a shared checkout where another session's code does not compile.
 ---
 
 # Flutter app dev loop
@@ -26,6 +26,8 @@ This skill covers building and checking a Flutter app day to day. Other skills c
 - Panel `text` input can arrive late and be typed twice. Take a screenshot after each text entry.
 - **Shake:** with no Simulator.app window (headless or panel only), send `xcrun simctl notify_post <udid> com.apple.UIKit.SimulatorShake`.
 - If the screen changes when you did not act, the user is probably using the device. Stop and ask.
+- **Emulator install errors:** `INSTALL_FAILED_VERSION_DOWNGRADE` means a release build with a higher version code is installed. `adb install -d` does not help when that build is not debuggable: uninstall it first (this deletes its data). An AVD started with `-no-snapshot-save` boots back into its saved snapshot, so the old build can return. For `INSTALL_FAILED_INSUFFICIENT_STORAGE`, uninstall the app and run `adb shell pm trim-caches 2G`.
+- **Pixel launcher ring:** an app in the bottom row of the home screen can show a pale ring around its icon. That ring marks a suggested app, not a broken adaptive icon. Check the icon on the main grid or in the app drawer.
 - **Waiting:** a foreground `sleep N; cmd` is blocked. Use `until <check>; do sleep 2; done`, `run_in_background`, or Monitor. Check the output of a background loop soon after you start it, because a quoting error can make it fail silently.
 
 ### Debug screenshot mode (repeatable captures)
@@ -47,6 +49,14 @@ To check an animation or scroll, record a video and make a frame sheet:
 xcrun simctl io <udid> recordVideo --codec h264 /tmp/x.mp4 &   # stop with: pkill -INT -f recordVideo
 ffmpeg -i /tmp/x.mp4 -vf "select='gt(scene,0.003)',scale=200:-1,tile=10x3" -frames:v 1 sheet.png
 ```
+
+### Several test agents at once (persona QA runs)
+
+- **Two simulators at a time, at most.** Four booted simulators plus parallel `simctl install` calls pushed the load average past 300; each install hung for over 15 minutes on the runtime disk image (`diskimagesiod`). Run testers in waves of two (one iOS simulator plus one Android emulator also works). Install the app yourself, one device after the other, before you start the agents, and tell them not to reinstall.
+- **Grant device access first.** The simulator tool asks the user once per device. Take one screenshot of each device yourself, so a background agent is not stuck on that prompt.
+- **A background log stream never ends.** An agent that starts `simctl spawn <udid> log stream` with `run_in_background` and then waits for it stops working. Tell agents: start it, keep testing, stop it with `pkill` before the report.
+- **Run an "after" pass on a fresh install.** Capturing the fixed screens found a regression that the unit tests missed. Keep the old build so missing "before" screenshots can still be captured.
+- **Permissions stick to the simulator.** A "Don't Allow" for notifications survived an uninstall and reinstall on the same simulator, so a later run never saw the prompt. Use a simulator that was never asked when a check depends on a first-time prompt.
 
 ### What the simulator cannot test
 
@@ -80,6 +90,8 @@ ffmpeg -i /tmp/x.mp4 -vf "select='gt(scene,0.003)',scale=200:-1,tile=10x3" -fram
 | Symptom | Cause | Fix |
 |---|---|---|
 | "Bad state: Using "ref" when a widget is about to or has been unmounted is unsafe" | `ref.read` in `dispose` (Riverpod 3) | Cache the service in `initState` and use the cached value in `dispose` |
+| A paywall or "free" state shows right after a successful purchase, until the app restarts | Riverpod 3 pauses a `StreamProvider` that no widget watches (for example during onboarding, before the main shell mounts). A broadcast `StreamController` drops the purchase event while it is paused, and a later `ref.read` returns the old value | Keep the provider listened from the app root (`ref.listen(provider, (_, _) {})`), give the service a `BehaviorSubject` so late listeners get the last value, and in a `Notifier` read the service again in `ref.onResume`. Log `premium` on every `paywall_shown`, so the bug shows in analytics |
+| Dart reports a real device on the iOS Simulator (`Platform.environment` has no `SIMULATOR_*` variable) | The Flutter app process does not see the Simulator's environment variables | Ask native code: a method channel that returns `true` under `#if targetEnvironment(simulator)`. On Android, match `Build.FINGERPRINT`, `HARDWARE` and `PRODUCT` against `generic`, `goldfish`, `ranchu` and `sdk_gphone` |
 | `animateTo(maxScrollExtent + 200)` springs back on iOS | Bounce physics | Scroll to the real `maxScrollExtent` in a post-frame callback |
 | A cleared text field fills again after send | `speech_to_text` `stop()` delivers a final result | Call `cancel()` on send |
 | Crash "Bad state: Cannot add event after closing" in a `speech_to_text` `onResult` | On Android the plugin sends a late final result (`_onFinalTimeout`) after your stream closed on `done` or an error | Return early in `onResult` when the `StreamController` is closed |
@@ -87,6 +99,11 @@ ffmpeg -i /tmp/x.mp4 -vf "select='gt(scene,0.003)',scale=200:-1,tile=10x3" -fram
 | A `SnackBar` never shows | A nested Scaffold catches it | Show the note as an overlay on the widget |
 | A shake never reaches Dart on iOS; `motionEnded` in `AppDelegate` never fires | UIKit gives a shake to the first responder and passes it up only to the window. A Flutter screen with no focused text field has no first responder | Override `motionEnded` in an `extension UIWindow`, post a `NotificationCenter` notification, and send it on an `EventChannel`. On Android, register the accelerometer listener in the stream's `onListen` and unregister it in `onCancel`, so it runs only while Dart listens |
 | The keyboard covers the button at the bottom of a modal bottom sheet | The sheet has a capped height and the inset padding is inside its scroll view | Put `Padding(bottom: MediaQuery.viewInsetsOf(ctx).bottom)` outside a `SingleChildScrollView(reverse: true)`. The top of the sheet scrolls away and the button stays above the keyboard |
+| `speech_to_text` `hasPermission` stays false right after the user allows speech recognition in Settings | iOS asks for the microphone only after speech recognition is allowed, and `hasPermission` needs both | To check again (for example on `AppLifecycleState.resumed`), call `initialize()`: it asks for the microphone at that point and returns false without a prompt while speech stays denied. iOS also restarts the app when a permission changes, so keep the user's place (for example save onboarding progress) |
+| A permission prompt opens before the user did anything | The screen starts the recognizer (or another permission-gated API) by itself on first load | Start by itself only when the permission is already granted (`hasPermission`); otherwise wait for a tap and say that the phone will ask |
+| A "double-tap guard" makes one button need two taps | The guard sits in a method that another path also calls in the same tap (for example a "teaching" card whose Check calls Continue at once) | Put the guard on the button's own handler, not in the shared method. Use a `Timer`, not `DateTime.now()`, so widget tests (fake time) see it |
+| A fast second tap skips the next page of a flow | The next page's button sits where the tapped one was | Ignore taps for about 350 ms after the page changes (`AbsorbPointer` plus a `Timer`) |
+| A short message ("5 in a row!") makes the content jump | It is inserted into the `Column` above the content | Show it in a `Stack` over the content (`Positioned`, `IgnorePointer`) |
 | An LLM feature gets facts about the input text wrong (letter counts, accents, word parts) | A rule in the prompt alone does not work | Compute the data in code and pass it into the prompt |
 
 ## 6. Firebase Crashlytics and Analytics without the Firebase CLI
